@@ -1,13 +1,27 @@
 import { NextResponse } from "next/server";
+import { requireCompleteMember } from "@/lib/auth/member";
+import { rejectCrossSite } from "@/lib/auth/request-guard";
+import { confirmCardPayment, isCardPaymentId } from "@/lib/portone/payment";
 
-/**
- * 카드 결제(토스페이먼츠 등) 완료 콜백 자리.
- * 결제사 API로 결제 금액·상태를 검증하는 로직 없이 주문을 '결제완료'로 바꾸면
- * 누구나 요청 한 번으로 주문을 결제 처리할 수 있으므로, 연동 전까지는 막아 둡니다.
- */
-export async function POST() {
-  return NextResponse.json(
-    { error: "카드 결제는 준비 중입니다." },
-    { status: 501 },
-  );
+export async function POST(request: Request) {
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) return crossSite;
+
+  const body = (await request.json().catch(() => null)) as { paymentId?: unknown } | null;
+  const paymentId = typeof body?.paymentId === "string" ? body.paymentId : "";
+  if (!isCardPaymentId(paymentId)) {
+    return NextResponse.json({ error: "결제 정보를 확인해 주세요." }, { status: 400 });
+  }
+
+  const member = await requireCompleteMember();
+  if (member.error) return member.error;
+  if (!member.auth.user) {
+    return NextResponse.json({ error: "로그인한 회원만 이용할 수 있습니다." }, { status: 401 });
+  }
+
+  const result = await confirmCardPayment(paymentId, member.auth.user.id);
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+  return NextResponse.json({ order: result.order });
 }

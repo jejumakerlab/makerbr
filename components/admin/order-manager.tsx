@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, Building2, Landmark, MapPin, Truck } from "lucide-react";
+import { ArrowRight, Building2, CreditCard, Landmark, MapPin, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -131,7 +131,20 @@ function OrderCard({
 
   function changeStatus(status: OrderStatus) {
     if (status === order.status) return;
-    if (status === "취소" && !confirm(`${order.order_number} 주문을 취소할까요?\n주문 수량만큼 재고가 다시 늘어납니다.`)) {
+    if (status === "취소") {
+      const cardPaid = order.payment_method === "신용카드" && order.status !== "결제대기";
+      const confirmed = confirm(
+        cardPaid
+          ? `${order.order_number} 카드 결제를 취소할까요?\n결제 금액이 취소되고, 주문 수량만큼 재고가 다시 늘어납니다.`
+          : `${order.order_number} 주문을 취소할까요?\n주문 수량만큼 재고가 다시 늘어납니다.`,
+      );
+      if (!confirmed) return;
+      void patch(
+        { status },
+        cardPaid
+          ? `${order.order_number} 카드 결제와 주문을 취소했습니다.`
+          : `${order.order_number} 주문을 취소하고 재고를 되돌렸습니다.`,
+      );
       return;
     }
     void patch({ status }, `${order.order_number} → '${status}'(으)로 변경했습니다.`);
@@ -235,6 +248,8 @@ function OrderCard({
             <span className="inline-flex items-center gap-1">
               {order.payment_method === "기관 후불/세금계산서" ? (
                 <Building2 className="size-3.5 text-emerald-600" aria-hidden="true" />
+              ) : order.payment_method === "신용카드" ? (
+                <CreditCard className="size-3.5 text-emerald-600" aria-hidden="true" />
               ) : (
                 <Landmark className="size-3.5 text-emerald-600" aria-hidden="true" />
               )}

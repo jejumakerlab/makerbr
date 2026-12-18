@@ -67,7 +67,15 @@ export function OrderComplete({
         </dl>
       ) : null}
 
-      {order?.payment_method === "기관 후불/세금계산서" ? (
+      {order?.payment_method === "신용카드" ? (
+        <div className="mt-4 rounded-2xl bg-emerald-50 px-5 py-4 text-left text-sm text-[#0f4c3a]">
+          <p className="font-semibold">카드 결제가 확인되었습니다</p>
+          <p className="mt-1">
+            확인된 결제 금액은 {formatKRW(order.total_amount)}입니다. 지금 채널은 테스트 결제이므로
+            실제 청구는 되지 않습니다.
+          </p>
+        </div>
+      ) : order?.payment_method === "기관 후불/세금계산서" ? (
         <div className="mt-4 rounded-2xl bg-emerald-50 px-5 py-4 text-left text-sm text-[#0f4c3a]">
           <p className="font-semibold">기관·학교 후불 결제 안내</p>
           <p className="mt-1">

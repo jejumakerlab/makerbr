@@ -5,6 +5,7 @@ import {
   getSupabaseUrl,
   isSupabaseConfigured,
 } from "@/lib/supabase/env";
+import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 import { noStoreFetch } from "@/lib/supabase/fetch";
 
 export async function createClient() {
@@ -17,6 +18,7 @@ export async function createClient() {
   const cookieStore = await cookies();
 
   return createServerClient(url, anonKey, {
+    cookieOptions: supabaseCookieOptions,
     global: {
       fetch: noStoreFetch,
     },

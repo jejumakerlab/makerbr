@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireCompleteMember } from "@/lib/auth/member";
+import { rejectCrossSite } from "@/lib/auth/request-guard";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { shippingFeeFor } from "@/lib/store/shipping";
@@ -18,7 +19,7 @@ const schema = z.object({
   address: text(200).optional(),
   address_detail: text(200).optional(),
   delivery_memo: text(300).optional(),
-  payment_method: z.enum(["무통장입금/계좌이체", "기관 후불/세금계산서", "카드결제(준비중)"]),
+  payment_method: z.enum(["무통장입금/계좌이체", "기관 후불/세금계산서", "신용카드"]),
   depositor_name: text(50).optional(),
   billing_memo: text(1000).optional(),
   items: z
@@ -34,6 +35,9 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) return crossSite;
+
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: "주문 정보를 확인해 주세요." }, { status: 400 });
@@ -70,6 +74,22 @@ export async function POST(request: Request) {
       console.error("[orders] place_order 함수가 없습니다. supabase/orders.sql 을 실행하세요.");
       return NextResponse.json(
         { error: "주문 기능을 준비 중입니다. 잠시 후 다시 시도하시거나 전화로 문의해 주세요." },
+        { status: 503 },
+      );
+    }
+    const needsCardSql =
+      parsed.data.payment_method === "신용카드" &&
+      (error.code === "42703" ||
+        error.code === "23514" ||
+        error.message.includes("결제 수단을 확인해") ||
+        error.message.includes("payment_id") ||
+        error.message.includes("결제대기"));
+    if (needsCardSql) {
+      return NextResponse.json(
+        {
+          error:
+            "카드 결제를 쓰려면 Supabase SQL Editor에서 supabase/card-payments.sql 을 실행해 주세요.",
+        },
         { status: 503 },
       );
     }

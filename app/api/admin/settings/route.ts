@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/api/admin";
+import { rejectCrossSite } from "@/lib/auth/request-guard";
 
 const EDITABLE_KEYS = new Set(["impact_description"]);
 const MAX_LENGTH = 500;
 
 export async function PUT(request: Request) {
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) return crossSite;
+
   const body = (await request.json().catch(() => null)) as {
     key?: unknown;
     value?: unknown;

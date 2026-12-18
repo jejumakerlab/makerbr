@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { isAdminResource, MOCK_TABLES, requireStaff } from "@/lib/api/admin";
+import { isAdminResource, MOCK_TABLES, requireStaff, writableAdminFields } from "@/lib/api/admin";
+import { rejectCrossSite } from "@/lib/auth/request-guard";
 
 type Ctx = { params: Promise<{ resource: string }> };
 
@@ -32,12 +33,18 @@ export async function GET(_request: Request, context: Ctx) {
 }
 
 export async function POST(request: Request, context: Ctx) {
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) return crossSite;
+
   const { resource } = await context.params;
   if (!isAdminResource(resource)) {
     return NextResponse.json({ error: "지원하지 않는 리소스입니다." }, { status: 404 });
   }
 
-  const body = await request.json();
+  const body = writableAdminFields(resource, await request.json().catch(() => null));
+  if (Object.keys(body).length === 0) {
+    return NextResponse.json({ error: "저장할 항목이 없습니다." }, { status: 400 });
+  }
   const auth = await requireStaff();
   if (auth.error) return auth.error;
   if (auth.demo || !auth.supabase) {

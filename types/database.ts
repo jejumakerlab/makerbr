@@ -6,8 +6,15 @@ export type PostType = "notice" | "story" | "faq";
 export type ApplicationStatus = "pending" | "confirmed" | "cancelled" | "waitlist";
 export type QuoteStatus = "new" | "reviewing" | "quoted" | "closed";
 export type QuoteType = "product" | "education" | "custom";
-export type OrderStatus = "입금대기" | "결제완료" | "제작/준비중" | "배송중" | "배송완료" | "취소";
-export type PaymentMethod = "무통장입금/계좌이체" | "기관 후불/세금계산서" | "카드결제(준비중)";
+export type OrderStatus =
+  | "입금대기"
+  | "결제대기"
+  | "결제완료"
+  | "제작/준비중"
+  | "배송중"
+  | "배송완료"
+  | "취소";
+export type PaymentMethod = "무통장입금/계좌이체" | "기관 후불/세금계산서" | "신용카드";
 export type DeliveryMethod = "택배" | "방문수령";
 
 export type Profile = {
@@ -182,6 +189,9 @@ export type Order = {
   items_total: number;
   shipping_fee: number;
   total_amount: number;
+  /** 포트원 결제 ID. 카드 결제 주문에만 있습니다. */
+  payment_id?: string | null;
+  paid_at?: string | null;
   status: OrderStatus;
   tracking_carrier: string | null;
   tracking_number: string | null;

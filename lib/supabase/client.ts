@@ -1,4 +1,5 @@
 import { createBrowserClient } from "@supabase/ssr";
+import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 import {
   getSupabaseAnonKey,
   getSupabaseUrl,
@@ -12,5 +13,5 @@ export function createClient() {
   const anonKey = getSupabaseAnonKey();
   if (!url || !anonKey) return null;
 
-  return createBrowserClient(url, anonKey);
+  return createBrowserClient(url, anonKey, { cookieOptions: supabaseCookieOptions });
 }

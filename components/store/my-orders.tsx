@@ -36,6 +36,7 @@ export function MyOrders({
         const cancelled = order.status === "취소";
         const awaitingDeposit =
           order.status === "입금대기" && order.payment_method === "무통장입금/계좌이체";
+        const awaitingCard = order.status === "결제대기";
 
         return (
           <li key={order.id} className="rounded-2xl border bg-white">
@@ -56,7 +57,7 @@ export function MyOrders({
             </div>
 
             <div className="grid gap-4 px-5 py-4">
-              {cancelled ? null : (
+              {cancelled || awaitingCard ? null : (
                 <ol className="grid grid-cols-5 gap-1" aria-label="진행 단계">
                   {ORDER_STATUS_FLOW.map((status, index) => {
                     const done = index <= step;
@@ -91,6 +92,13 @@ export function MyOrders({
                 <p className="rounded-xl bg-emerald-50 px-4 py-2.5 text-sm text-[#0f4c3a]">
                   <span className="font-semibold">송장번호</span> · {order.tracking_carrier}{" "}
                   <span className="font-semibold tabular-nums select-all">{order.tracking_number}</span>
+                </p>
+              ) : null}
+
+              {awaitingCard ? (
+                <p className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+                  카드 결제가 끝나지 않은 주문입니다. 결제를 마치지 않으면 주문이 취소되고 재고가
+                  돌아옵니다.
                 </p>
               ) : null}
 

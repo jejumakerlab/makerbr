@@ -69,14 +69,16 @@ create table if not exists public.orders (
   address_detail text,
   delivery_memo text,
   payment_method text not null
-    check (payment_method in ('무통장입금/계좌이체', '기관 후불/세금계산서', '카드결제(준비중)')),
+    check (payment_method in ('무통장입금/계좌이체', '기관 후불/세금계산서', '신용카드')),
   depositor_name text,
   billing_memo text,
   items_total integer not null default 0 check (items_total >= 0),
   shipping_fee integer not null default 0 check (shipping_fee >= 0),
   total_amount integer not null default 0 check (total_amount >= 0),
+  payment_id text,
+  paid_at timestamptz,
   status text not null default '입금대기'
-    check (status in ('입금대기', '결제완료', '제작/준비중', '배송중', '배송완료', '취소')),
+    check (status in ('입금대기', '결제대기', '결제완료', '제작/준비중', '배송중', '배송완료', '취소')),
   tracking_carrier text,
   tracking_number text,
   created_at timestamptz not null default now(),
@@ -85,6 +87,7 @@ create table if not exists public.orders (
 
 create index if not exists orders_user_created_idx on public.orders (user_id, created_at desc);
 create index if not exists orders_status_created_idx on public.orders (status, created_at desc);
+create unique index if not exists orders_payment_id_key on public.orders (payment_id) where payment_id is not null;
 
 create table if not exists public.order_items (
   id uuid primary key default gen_random_uuid(),
@@ -127,6 +130,7 @@ declare
   v_buyer_email text := nullif(left(trim(coalesce(p_order ->> 'buyer_email', '')), 120), '');
   v_delivery text := coalesce(nullif(trim(p_order ->> 'delivery_method'), ''), '택배');
   v_payment text := trim(coalesce(p_order ->> 'payment_method', ''));
+  v_payment_id text := null;
   v_recipient_name text := nullif(left(trim(coalesce(p_order ->> 'recipient_name', '')), 50), '');
   v_recipient_phone text := nullif(left(trim(coalesce(p_order ->> 'recipient_phone', '')), 30), '');
   v_zipcode text := nullif(left(trim(coalesce(p_order ->> 'zipcode', '')), 10), '');
@@ -152,10 +156,7 @@ begin
   if v_delivery not in ('택배', '방문수령') then
     raise exception '배송 방법을 확인해 주세요.';
   end if;
-  if v_payment = '카드결제(준비중)' then
-    raise exception '카드 결제는 준비 중입니다. 다른 결제 수단을 선택해 주세요.';
-  end if;
-  if v_payment not in ('무통장입금/계좌이체', '기관 후불/세금계산서') then
+  if v_payment not in ('무통장입금/계좌이체', '기관 후불/세금계산서', '신용카드') then
     raise exception '결제 수단을 확인해 주세요.';
   end if;
   if v_delivery = '택배'
@@ -175,10 +176,14 @@ begin
   returning last_value into v_seq;
   v_order_number := 'MB-' || to_char(v_today, 'YYYYMMDD') || '-' || lpad(v_seq::text, 3, '0');
 
+  if v_payment = '신용카드' then
+    v_payment_id := 'mb' || replace(gen_random_uuid()::text, '-', '');
+  end if;
+
   insert into public.orders (
     order_number, user_id, buyer_name, buyer_phone, buyer_email, delivery_method,
     recipient_name, recipient_phone, zipcode, address, address_detail, delivery_memo,
-    payment_method, depositor_name, billing_memo
+    payment_method, depositor_name, billing_memo, status, payment_id
   ) values (
     v_order_number,
     auth.uid(),
@@ -194,9 +199,21 @@ begin
     nullif(left(trim(coalesce(p_order ->> 'delivery_memo', '')), 300), ''),
     v_payment,
     nullif(left(trim(coalesce(p_order ->> 'depositor_name', '')), 50), ''),
-    nullif(left(trim(coalesce(p_order ->> 'billing_memo', '')), 1000), '')
+    nullif(left(trim(coalesce(p_order ->> 'billing_memo', '')), 1000), ''),
+    case when v_payment = '신용카드' then '결제대기' else '입금대기' end,
+    v_payment_id
   )
   returning id into v_order_id;
+
+  -- 이전에 결제창만 닫고 남은 카드 주문은 재고를 되돌리고 취소합니다.
+  if v_payment = '신용카드' and auth.uid() is not null then
+    update public.orders
+    set status = '취소'
+    where user_id = auth.uid()
+      and status = '결제대기'
+      and payment_method = '신용카드'
+      and id <> v_order_id;
+  end if;
 
   for v_item in select value from jsonb_array_elements(v_items)
   loop
@@ -258,7 +275,9 @@ begin
     'shipping_fee', v_shipping,
     'total_amount', v_items_total + v_shipping,
     'payment_method', v_payment,
-    'delivery_method', v_delivery
+    'delivery_method', v_delivery,
+    'payment_id', v_payment_id,
+    'status', case when v_payment = '신용카드' then '결제대기' else '입금대기' end
   );
 end;
 $$;

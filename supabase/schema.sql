@@ -260,14 +260,16 @@ create table if not exists public.orders (
   address_detail text,
   delivery_memo text,
   payment_method text not null
-    check (payment_method in ('무통장입금/계좌이체', '기관 후불/세금계산서', '카드결제(준비중)')),
+    check (payment_method in ('무통장입금/계좌이체', '기관 후불/세금계산서', '신용카드')),
   depositor_name text,
   billing_memo text,
   items_total integer not null default 0 check (items_total >= 0),
   shipping_fee integer not null default 0 check (shipping_fee >= 0),
   total_amount integer not null default 0 check (total_amount >= 0),
+  payment_id text,
+  paid_at timestamptz,
   status text not null default '입금대기'
-    check (status in ('입금대기', '결제완료', '제작/준비중', '배송중', '배송완료', '취소')),
+    check (status in ('입금대기', '결제대기', '결제완료', '제작/준비중', '배송중', '배송완료', '취소')),
   tracking_carrier text,
   tracking_number text,
   created_at timestamptz not null default now(),

@@ -19,6 +19,17 @@ export function isAdminResource(value: string): value is AdminResourceName {
   return value in ADMIN_RESOURCES;
 }
 
+/** 관리자 화면에 정의된 항목만 저장합니다. 결제 금액·권한 같은 숨은 칸은 요청으로 바꿀 수 없습니다. */
+export function writableAdminFields(resource: AdminResourceName, body: unknown) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return {};
+  const allowed = new Set(ADMIN_RESOURCES[resource].fields.map((field) => field.name));
+  const picked: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (allowed.has(key)) picked[key] = value;
+  }
+  return picked;
+}
+
 export async function requireStaff() {
   const supabase = await createClient();
   if (!supabase) {

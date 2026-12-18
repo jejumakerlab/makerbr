@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCart } from "@/components/store/cart-provider";
 import { formatKRW } from "@/lib/format";
 import { openPostcodeSearch } from "@/lib/postcode";
+import { cancelCheckoutPayment, confirmCheckoutPayment } from "@/lib/portone/checkout-client";
 import { LAST_ORDER_STORAGE_KEY, type PlacedOrder } from "@/lib/store/orders";
 import { FREE_SHIPPING_THRESHOLD, shippingFeeFor } from "@/lib/store/shipping";
 import { cn } from "@/lib/utils";
@@ -34,14 +35,23 @@ export type CheckoutPrefill = {
   addressDetail: string;
 };
 
+export type CardCheckoutConfig = {
+  storeId: string;
+  channelKey: string;
+};
+
 export function CheckoutForm({
   bank,
   pickup,
   prefill,
+  cardPayments,
+  cardHoldReason,
 }: {
   bank: { bankName: string; bankAccount: string; bankHolder: string };
   pickup: { address: string; phone: string; hours: string };
   prefill: CheckoutPrefill;
+  cardPayments: CardCheckoutConfig | null;
+  cardHoldReason: string | null;
 }) {
   const router = useRouter();
   const { items, subtotal, clear, openCart } = useCart();
@@ -72,7 +82,8 @@ export function CheckoutForm({
 
   const shippingFee = delivery === "방문수령" ? 0 : shippingFeeFor(subtotal);
   const total = subtotal + shippingFee;
-  const cardSelected = payment === "카드결제(준비중)";
+  const cardSelected = payment === "신용카드";
+  const cardReady = Boolean(cardPayments);
 
   async function searchAddress() {
     try {
@@ -89,8 +100,8 @@ export function CheckoutForm({
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (items.length === 0) return;
-    if (cardSelected) {
-      toast.error("카드 결제는 준비 중입니다. 다른 결제 수단을 선택해 주세요.");
+    if (cardSelected && !cardPayments) {
+      toast.error(cardHoldReason ?? "카드 결제는 아직 사용할 수 없습니다.");
       return;
     }
     if (delivery === "택배" && !address.trim()) {
@@ -120,6 +131,7 @@ export function CheckoutForm({
         : undefined;
 
     setPending(true);
+    let cardPaymentId: string | null = null;
     try {
       const response = await fetch("/api/orders", {
         method: "POST",
@@ -155,10 +167,46 @@ export function CheckoutForm({
         depositor_name:
           payment === "무통장입금/계좌이체" ? depositor.trim() || buyer.name : null,
       };
+
+      if (payment === "신용카드") {
+        const paymentId = payload.order?.payment_id;
+        if (!cardPayments || typeof paymentId !== "string") {
+          throw new Error("카드 결제 정보를 만들지 못했습니다.");
+        }
+        cardPaymentId = paymentId;
+        const paid = await requestCardPayment({
+          storeId: cardPayments.storeId,
+          channelKey: cardPayments.channelKey,
+          paymentId,
+          orderId: payload.order.id,
+          orderNumber: payload.order.order_number,
+          totalAmount: payload.order.total_amount,
+          buyer,
+        });
+        if (!paid) return;
+        sessionStorage.setItem(LAST_ORDER_STORAGE_KEY, JSON.stringify(paid));
+        clear();
+        router.push(`/checkout/success?no=${encodeURIComponent(paid.order_number)}`);
+        return;
+      }
+
       sessionStorage.setItem(LAST_ORDER_STORAGE_KEY, JSON.stringify(placed));
       clear();
       router.push(`/checkout/success?no=${encodeURIComponent(placed.order_number)}`);
     } catch (error) {
+      if (cardPaymentId) {
+        try {
+          const recovered = await cancelCheckoutPayment(cardPaymentId);
+          if (recovered) {
+            sessionStorage.setItem(LAST_ORDER_STORAGE_KEY, JSON.stringify(recovered));
+            clear();
+            router.push(`/checkout/success?no=${encodeURIComponent(recovered.order_number)}`);
+            return;
+          }
+        } catch {
+          // 결제창 오류를 우선 보여 줍니다.
+        }
+      }
       toast.error(error instanceof Error ? error.message : "주문 처리 중 오류가 발생했습니다.");
       setPending(false);
     }
@@ -373,10 +421,10 @@ export function CheckoutForm({
             />
             <OptionCard
               selected={cardSelected}
-              onSelect={() => setPayment("카드결제(준비중)")}
+              onSelect={() => setPayment("신용카드")}
               icon={<CreditCard className="size-5" aria-hidden="true" />}
               title="신용카드"
-              description="준비 중"
+              description={cardReady ? "NHN KCP 테스트" : "준비 중"}
             />
           </div>
 
@@ -458,11 +506,24 @@ export function CheckoutForm({
           ) : null}
 
           {cardSelected ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-5 text-center text-sm">
-              <p className="font-semibold">신용카드 결제는 준비 중입니다.</p>
-              <p className="text-muted-foreground mt-1">
-                토스페이먼츠 연동 후 열릴 예정이에요. 지금은 무통장 입금 또는 기관 후불을 이용해 주세요.
-              </p>
+            <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-5 text-sm">
+              {cardReady ? (
+                <>
+                  <p className="font-semibold">NHN KCP 테스트 결제가 열립니다.</p>
+                  <p className="text-muted-foreground mt-1">
+                    결제창에서 카드를 입력하면 서버가 금액과 결제 여부를 확인한 뒤에 주문이 결제완료로
+                    바뀝니다. 지금 연결된 채널은 테스트라 실제 금액이 청구되지 않습니다.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold">신용카드 결제를 아직 열 수 없습니다.</p>
+                  <p className="text-muted-foreground mt-1">
+                    {cardHoldReason ??
+                      "무통장 입금 또는 기관 후불을 이용해 주세요."}
+                  </p>
+                </>
+              )}
             </div>
           ) : null}
         </Section>
@@ -544,12 +605,14 @@ export function CheckoutForm({
             type="submit"
             size="xl"
             className="mt-5 w-full"
-            disabled={pending || cardSelected}
+            disabled={pending || (cardSelected && !cardReady)}
           >
             {pending
-              ? "주문 저장 중..."
+              ? cardSelected
+                ? "결제창 여는 중..."
+                : "주문 저장 중..."
               : cardSelected
-                ? "카드 결제 준비 중"
+                ? `${formatKRW(total)} 테스트 결제하기`
                 : `${formatKRW(total)} 주문 완료하기`}
           </Button>
           <p className="text-muted-foreground mt-3 text-center text-xs">
@@ -559,6 +622,54 @@ export function CheckoutForm({
       </aside>
     </form>
   );
+}
+
+async function requestCardPayment({
+  storeId,
+  channelKey,
+  paymentId,
+  orderId,
+  orderNumber,
+  totalAmount,
+  buyer,
+}: {
+  storeId: string;
+  channelKey: string;
+  paymentId: string;
+  orderId: string;
+  orderNumber: string;
+  totalAmount: number;
+  buyer: { name: string; phone: string; email: string };
+}) {
+  const PortOne = await import("@portone/browser-sdk/v2");
+  const result = await PortOne.requestPayment({
+    storeId,
+    channelKey,
+    paymentId,
+    orderName: `메이커브릿지 ${orderNumber}`,
+    totalAmount,
+    currency: "KRW",
+    payMethod: "CARD",
+    customer: {
+      fullName: buyer.name,
+      phoneNumber: buyer.phone.replace(/\D/g, "") || undefined,
+      email: buyer.email,
+    },
+    customData: { orderId },
+    redirectUrl: `${window.location.origin}/checkout/payment-return?paymentId=${encodeURIComponent(paymentId)}`,
+    noticeUrls:
+      window.location.protocol === "https:"
+        ? [`${window.location.origin}/api/payments/webhook`]
+        : undefined,
+  });
+
+  if (!result) return null;
+  if (result.code) {
+    const recovered = await cancelCheckoutPayment(paymentId);
+    if (recovered) return recovered;
+    throw new Error(result.message || "결제가 취소되었습니다.");
+  }
+  return confirmCheckoutPayment(paymentId);
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

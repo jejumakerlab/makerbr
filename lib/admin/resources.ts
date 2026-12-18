@@ -199,7 +199,7 @@ export const ADMIN_RESOURCES: Record<AdminResourceName, AdminResourceConfig> = {
         name: "status",
         label: "상태",
         type: "select",
-        options: ["입금대기", "결제완료", "제작/준비중", "배송중", "배송완료", "취소"].map(
+        options: ["입금대기", "결제대기", "결제완료", "제작/준비중", "배송중", "배송완료", "취소"].map(
           (value) => ({ value, label: value }),
         ),
       },
